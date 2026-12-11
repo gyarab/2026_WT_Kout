@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Pexeso</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    
+    <style>
+        .pexeso-card {
+            aspect-ratio: 1 / 1;
+            perspective: 1000px;
+            cursor: pointer;
+            user-select: none;
+        }
+
+        .pexeso-inner {
+            position: relative;
+            width: 100%;
+            height: 100%;
+            transition: transform 0.5s;
+            transform-style: preserve-3d;
+        }
+
+        .pexeso-card.flipped .pexeso-inner {
+            transform: rotateY(180deg);
+        }
+
+        .pexeso-front, .pexeso-back {
+            position: absolute;
+            width: 100%;
+            height: 100%;
+            backface-visibility: hidden;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            border-radius: 0.75rem;
+            box-shadow: 0 4px 8px rgba(0,0,0,0.12);
+            overflow: hidden;
+        }
+
+        /* Šachová zelená z Chess.com */
+        .pexeso-back {
+            background-color: #769656;
+            border: 3px solid #5d7843;
+        }
+
+        /* Líc karty s obrázkem */
+        .pexeso-front {
+            background-color: #ffffff;
+            border: 3px solid #769656;
+            transform: rotateY(180deg);
+            padding: 8px;
+        }
+
+        .pexeso-front img {
+            width: 100%;
+            height: 100%;
+            object-fit: contain; /* Obrázek se přizpůsobí bez oříznutí (pro oříznutí změň na 'cover') */
+            border-radius: 0.4rem;
+        }
+
+        /* Zvýraznění uhodnuté dvojice */
+        .pexeso-card.matched .pexeso-front {
+            background-color: #ebecd0; /* Světlé pole z Chess.com */
+            border-color: #4b6434;
+            opacity: 0.85;
+        }
+    </style>
+</head>
+<body class="bg-light">
+
+    <div class="container py-4">
+        <div class="d-flex justify-content-between align-items-center mb-4 pb-3 border-bottom">
+            <a href="index.html" class="btn btn-outline-secondary">← Zpět</a>
+            <h1 class="m-0">Pexeso</h1>
+            <div class="fs-4 fw-semibold">
+                Tahy: <span id="move-counter" class="badge" style="background-color: #769656;">0</span>
+            </div>
+        </div>
+
+        <div id="game-board" class="row g-3 g-md-4 row-cols-2 row-cols-md-4 row-cols-lg-6"></div>
+
+        <div class="text-center mt-4">
+            <button id="restart-btn" class="btn text-white d-none" style="background-color: #769656;" onclick="initGame()">Hrát znovu</button>
+        </div>
+    </div>
+
+    <script>
+        // Definice dvojic: každý objekt má unikátní 'id' (určuje, že patří k sobě)
+        // a dva různé obrázky ('img1' a 'img2').
+        // Zde jsou ukázkové SVG ikony z webu, nahraď je cestami ke svým obrázkům (např. 'img/kral.png')
+        const cardPairs = [
+            {
+                id: "par-1",
+                img1: "https://upload.wikimedia.org/wikipedia/commons/4/42/Chess_klt45.svg", // Bílý král
+                img2: "https://upload.wikimedia.org/wikipedia/commons/f/f0/Chess_kdt45.svg"  // Černý král
+            },
+            {
+                id: "par-2",
+                img1: "https://upload.wikimedia.org/wikipedia/commons/1/15/Chess_qlt45.svg", // Bílá dáma
+                img2: "https://upload.wikimedia.org/wikipedia/commons/4/47/Chess_qdt45.svg"  // Černá dáma
+            },
+            {
+                id: "par-3",
+                img1: "https://upload.wikimedia.org/wikipedia/commons/7/72/Chess_rlt45.svg", // Bílá věž
+                img2: "https://upload.wikimedia.org/wikipedia/commons/f/ff/Chess_rdt45.svg"  // Černá věž
+            },
+            {
+                id: "par-4",
+                img1: "https://upload.wikimedia.org/wikipedia/commons/b/b1/Chess_blt45.svg", // Bílý střelec
+                img2: "https://upload.wikimedia.org/wikipedia/commons/9/98/Chess_bdt45.svg"  // Černý střelec
+            },
+            {
+                id: "par-5",
+                img1: "https://upload.wikimedia.org/wikipedia/commons/7/70/Chess_nlt45.svg", // Bílý jezdec
+                img2: "https://upload.wikimedia.org/wikipedia/commons/e/ef/Chess_ndt45.svg"  // Černý jezdec
+            },
+            {
+                id: "par-6",
+                img1: "https://upload.wikimedia.org/wikipedia/commons/4/45/Chess_plt45.svg", // Bílý pěšec
+                img2: "https://upload.wikimedia.org/wikipedia/commons/c/c7/Chess_pdt45.svg"  // Černý pěšec
+            }
+        ];
+
+        const board = document.getElementById('game-board');
+        const moveCounterEl = document.getElementById('move-counter');
+        const restartBtn = document.getElementById('restart-btn');
+
+        let flippedCards = [];
+        let moves = 0;
+        let matchedPairs = 0;
+        let lockBoard = false;
+
+        function initGame() {
+            board.innerHTML = '';
+            flippedCards = [];
+            moves = 0;
+            matchedPairs = 0;
+            lockBoard = false;
+            moveCounterEl.textContent = moves;
+            restartBtn.classList.add('d-none');
+
+            // Rozbalení párů na 12 samostatných karet se stejným pairId, ale různým obrázkem
+            let deck = [];
+            cardPairs.forEach(pair => {
+                deck.push({ pairId: pair.id, image: pair.img1 });
+                deck.push({ pairId: pair.id, image: pair.img2 });
+            });
+
+            // Zamíchání balíčku
+            deck.sort(() => Math.random() - 0.5);
+
+            deck.forEach(cardData => {
+                const col = document.createElement('div');
+                col.className = 'col';
+
+                col.innerHTML = `
+                    <div class="pexeso-card" data-pair-id="${cardData.pairId}">
+                        <div class="pexeso-inner">
+                            <div class="pexeso-back"></div>
+                            <div class="pexeso-front">
+                                <img src="${cardData.image}" alt="Karta pexesa">
+                            </div>
+                        </div>
+                    </div>
+                `;
+
+                const cardEl = col.querySelector('.pexeso-card');
+                cardEl.addEventListener('click', () => flipCard(cardEl));
+                board.appendChild(col);
+            });
+        }
+
+        function flipCard(card) {
+            if (lockBoard) return;
+            if (card === flippedCards[0]) return;
+            if (card.classList.contains('matched')) return;
+
+            card.classList.add('flipped');
+            flippedCards.push(card);
+
+            if (flippedCards.length === 2) {
+                moves++;
+                moveCounterEl.textContent = moves;
+                checkMatch();
+            }
+        }
+
+        function checkMatch() {
+            const [card1, card2] = flippedCards;
+            // Porovnáváme podle společného ID páru místo názvu obrázku
+            const isMatch = card1.dataset.pairId === card2.dataset.pairId;
+
+            if (isMatch) {
+                card1.classList.add('matched');
+                card2.classList.add('matched');
+                flippedCards = [];
+                matchedPairs++;
+
+                if (matchedPairs === cardPairs.length) {
+                    restartBtn.classList.remove('d-none');
+                }
+            } else {
+                lockBoard = true;
+                setTimeout(() => {
+                    card1.classList.remove('flipped');
+                    card2.classList.remove('flipped');
+                    flippedCards = [];
+                    lockBoard = false;
+                }, 900);
+            }
+        }
+
+        initGame();
+    </script>
+</body>
+</html>
